@@ -76,19 +76,22 @@ def track(ch: Dict[str, xr.Dataset], pings: range, minprom: float = 2.0, minrng:
     '''Run tracking, iterating over pings'''
     tracks = []
     old_tracks = []
+    first_ds = next(iter(ch.values()))
     for p in pings:
         # print('Processing ping:', p, '#tracks:', len(tracks), end='')
         dets = get_detections(ch, p, minprom=minprom, minrng=minrng, maxrng=maxrng)
 
         # Prune aged tracks
-        for g, d in dets.items():
-            dtime = d[0].time / 1e9
-            break
+        dtime = float(first_ds['ping_time'][p].item()) / 1e9
         # print('dtime:', dtime, end='\r')
-        for i, t in enumerate(tracks):
+        active_tracks = []
+        for t in tracks:
             ttime = t.last()[0].time / 1e9
             if dtime - ttime > max_age:
-                old_tracks.append(tracks.pop(i))
+                old_tracks.append(t)
+            else:
+                active_tracks.append(t)
+        tracks = active_tracks
         acc = cluster_det(dets)
         tracks = track1(tracks, acc)
     # print()

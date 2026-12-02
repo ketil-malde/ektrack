@@ -14,12 +14,12 @@ def readnetcdf(ncfile: str) -> Dict[str, xr.Dataset]:
     Returns an xarray with (pulse-compressed for bb) backscatter and angles.
     """
     nc_data = Dataset(ncfile)
-    freqs = list(nc_data.variables['frequency'][:])
+    freqs = nc_data.variables['frequency'][:]
     res = {}
     for g in nc_data.groups.keys():
         if g == 'Environment': continue
-        # Each g corresponds to one frequency
-        freq = freqs.pop(0)
+        # Each g corresponds to one frequency (groups may be out of order)
+        freq = freqs[int(g.split('_')[1])]
         d = xr.open_dataset(ncfile, engine='netcdf4', group=g)
         wbtlabel = d.attrs['channel_id']
         if 'pulse_compressed_re' in d:
