@@ -72,7 +72,7 @@ def regrid(ch: Dict[str, xr.Dataset], brighten: float = 1.0) -> xr.DataArray:
 # Parameter
 max_age = 3.1  # seconds
 
-def track(ch: Dict[str, xr.Dataset], pings: range, minprom: float = 2.0, minrng: float = 6.0, maxrng: float = 8.0) -> List[Track]:
+def track(ch: Dict[str, xr.Dataset], pings: range, minprom: float = 20.0, minrng: float = 6.0, maxrng: float = 8.0) -> List[Track]:
     '''Run tracking, iterating over pings'''
     tracks = []
     old_tracks = []
@@ -145,7 +145,7 @@ def test():
 
     print('\n*** Tracking ***\n')
     ts = []
-    ts = track(ds, range(170, 200), minprom=3, minrng=8, maxrng=13)
+    ts = track(ds, range(170, 200), minprom=25.0, minrng=8, maxrng=13)
     def sortidx(t): return t.detections[0][0].range  # workaround for mypy
     showtracks(sorted(ts, key=sortidx))
 

@@ -16,7 +16,7 @@ if __name__ == '__main__':
     # todo: vary angle_sigma and range_sigma
     for _ in range(50):
         # parameters - sample randomly
-        prom = random.uniform(3, 10) / 3
+        prom = random.uniform(10.0, 30.0)
         detections.range_sigma = random.uniform(10, 20) / 100
         detections.angle_sigma = random.uniform(3, 18) / 3
 

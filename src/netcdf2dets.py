@@ -41,16 +41,18 @@ def readnetcdf(ncfile: str) -> Dict[str, xr.Dataset]:
     return res
 
 def calc_prom_arrays(channels: Dict[str, xr.Dataset]) -> None:
-    """Calculate the prominence array from backscatter"""
+    """Calculate the prominence array (in dB) from backscatter"""
     for g in channels.keys():
         print('Processing:', g)
+        scale = 20.0 if channels[g].attrs.get('pulsetype') == 'FM' else 10.0
+        db = scale * np.log10(np.maximum(channels[g]['backscatter'], 1e-12))
         channels[g]['prominence'] = xr.DataArray(
-            np.apply_along_axis(prominence, axis=1, arr=np.log(channels[g]['backscatter'])),
+            np.apply_along_axis(prominence, axis=1, arr=db),
             dims=["ping_time", "range"],
             coords=[channels[g]['ping_time'], channels[g]['range']])
 
 def get_detections(pch: Dict[str, xr.Dataset], p: int, minprom: float = 0.0, maxrng: float = 999999.0, minrng: float = 0.0) -> Dict[str, List[Detection]]:
-    """Calculate detections using prominence threshold"""
+    """Calculate detections using prominence threshold (minprom in dB)"""
     res = {}
     for g, mych in pch.items():
         res[g] = []
@@ -81,7 +83,7 @@ if __name__ == '__main__':
 
     # compute the detections
     prange = 10  # len(ch[next(iter(ch))]['ping_time'])
-    dsd = [get_detections(ch, i, minprom=2.0, minrng=6.0, maxrng=8.0) for i in range(prange)]
+    dsd = [get_detections(ch, i, minprom=20.0, minrng=6.0, maxrng=8.0) for i in range(prange)]
 
     # Print results
     # for dss in dsd:
