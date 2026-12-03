@@ -48,18 +48,26 @@ class Detection:
     theta: float  # degrees
     phi: float
     score: float
+    channel: str = ""
+    loc: Optional[Location] = None
 
     def __str__(self):
         ts, tus = divmod(self.time // 1000, 1000000)
         return f'D {self.pingno} {ts}.{tus:06} {self.freq // 1000:3d}kHz Score: {self.score:5.2f}\tR:{self.range:6.2f}  \u0398:{self.theta:4.1f}  \u0278:{self.phi:4.1f}\tXYZ: {self.location()}'
 
-    def location(self, mru: Optional[Any] = None) -> Location:
+    def raw_location(self, mru: Optional[Any] = None) -> Location:
         # todo: use Yngve's formula: https://github.com/CRIMAC-WP4-Machine-learning/CRIMAC-coordinate-transformation/blob/main/transformCoordinates.py
-        '''Convert to 3D coordinates'''
+        '''Convert to 3D coordinates in transducer frame'''
         x = self.range * sin(PI * self.theta / 180)
         y = self.range * sin(PI * self.phi / 180)
         z = sqrt(max(self.range * self.range - x * x - y * y, 0))
         return Location(x, y, z)
+
+    def location(self, mru: Optional[Any] = None) -> Location:
+        '''Return calibrated 3D coordinates if available, else raw transducer-frame coordinates'''
+        if self.loc is not None:
+            return self.loc
+        return self.raw_location(mru=mru)
 
     def from_location(self, x: float, y: float, z: float) -> None:
         '''Create from 3D coordinates'''
@@ -69,13 +77,23 @@ class Detection:
 # Detection clustering parameters, optimized with detections_test
 range_sigma = 0.15  # 15 cm discrepancy reduces score with 1/e
 angle_sigma = 5     # angle of 5 degrees give same penalty as above
+xy_sigma = 0.15     # 15 cm horizontal discrepancy in calibrated 3D space
 
 def detection_similarity(det1: Detection, det2: Detection, uncertainty: float = 1.0) -> float:
-    '''Distance between detections in pings with given time difference'''
+    '''Similarity between detections across frequencies (uses calibrated 3D coords when available)'''
+    d_score = max(det1.score + det2.score, 1.0)
+    if det1.loc is not None and det2.loc is not None:
+        dz = det1.loc.z - det2.loc.z
+        dx = det1.loc.x - det2.loc.x
+        dy = det1.loc.y - det2.loc.y
+        dxy2 = dx * dx + dy * dy
+        if abs(dz) > 0.25 or dxy2 > 0.35 * 0.35:
+            return 0.0
+        return sqrt(uncertainty) * d_score * exp(-(dz * dz / range_sigma**2 + dxy2 / xy_sigma**2) * uncertainty)
+
     d_theta = det1.theta - det2.theta
     d_phi = det1.phi - det2.phi
     d_range = det1.range - det2.range
-    d_score = det1.score + det2.score
     # one if perfect match (all zero), towards zero if deviation is too large
     # uncertainty less than one means the distribution is wider but lower
 

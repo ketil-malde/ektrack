@@ -1,5 +1,6 @@
 from netcdf2dets import get_detections, load
 from detections import Detection, cluster_det
+from geometry import GeometryCalibrator
 from track import Track, track1, avgloc
 
 from matplotlib import pyplot as plt, colors as mcolors
@@ -7,8 +8,9 @@ import numpy as np
 import xarray as xr
 from datetime import datetime, timezone
 
+import argparse
 import sys
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 def plot(ch: Dict[str, xr.Dataset], tracks: List[Track] = []) -> None:
     '''Generate plots of PC data and prominence'''
@@ -72,14 +74,31 @@ def regrid(ch: Dict[str, xr.Dataset], brighten: float = 1.0) -> xr.DataArray:
 # Parameter
 max_age = 3.1  # seconds
 
-def track(ch: Dict[str, xr.Dataset], pings: range, minprom: float = 20.0, minrng: float = 6.0, maxrng: float = 8.0) -> List[Track]:
+def track(
+    ch: Dict[str, xr.Dataset],
+    pings: range,
+    minprom: float = 20.0,
+    minrng: float = 6.0,
+    maxrng: float = 8.0,
+    offsets_xml: Optional[str] = None,
+    calibrate: bool = True,
+) -> List[Track]:
     '''Run tracking, iterating over pings'''
     tracks = []
     old_tracks = []
     first_ds = next(iter(ch.values()))
+    calibrator: Optional[GeometryCalibrator] = None
+    if calibrate and len(ch) > 1:
+        ch_freqs = {g: int(ds.frequency) for g, ds in ch.items()}
+        calibrator = GeometryCalibrator(ch_freqs, xml_path=offsets_xml)
+
     for p in pings:
         # print('Processing ping:', p, '#tracks:', len(tracks), end='')
         dets = get_detections(ch, p, minprom=minprom, minrng=minrng, maxrng=maxrng)
+
+        if calibrator is not None:
+            calibrator.apply(dets)
+            calibrator.update(dets)
 
         # Prune aged tracks
         dtime = float(first_ds['ping_time'][p].item()) / 1e9
@@ -95,6 +114,8 @@ def track(ch: Dict[str, xr.Dataset], pings: range, minprom: float = 20.0, minrng
         acc = cluster_det(dets)
         tracks = track1(tracks, acc)
     # print()
+    if calibrator is not None:
+        print(calibrator.summary(), file=sys.stderr)
     return tracks + old_tracks
 
 def showtracks(ts: List[Track]) -> None:
@@ -119,10 +140,30 @@ def writecsv(ts):
 
 
 if __name__ == "__main__":
-    # todo: read a configuration (and use it below)
-    print('Reading netCDF file: ' + sys.argv[1])
-    ds = load(sys.argv[1])
-    ts = track(ds, range(100,1000))
+    parser = argparse.ArgumentParser(description="Multi-frequency single-target tracker for EK80 NetCDF data")
+    parser.add_argument("ncfile", help="Input pulse-compressed NetCDF file")
+    parser.add_argument("--offsets", default=None, help="Optional LSSS HorizontalTransducerOffsets XML file")
+    parser.add_argument("--no-calibrate", action="store_true", help="Disable online inter-transducer geometry calibration")
+    parser.add_argument("--minprom", type=float, default=20.0, help="Minimum prominence in dB (default: 20.0)")
+    parser.add_argument("--minrng", type=float, default=6.0, help="Minimum range in meters (default: 6.0)")
+    parser.add_argument("--maxrng", type=float, default=8.0, help="Maximum range in meters (default: 8.0)")
+    parser.add_argument("--pings", default="100:1000", help="Ping range as START:END (default: 100:1000)")
+    args = parser.parse_args()
+
+    p_start, p_end = (int(x) for x in args.pings.split(":"))
+    print('Reading netCDF file: ' + args.ncfile, file=sys.stderr)
+    ds = load(args.ncfile)
+    first_ds = next(iter(ds.values()))
+    p_end = min(p_end, len(first_ds['ping_time']))
+    ts = track(
+        ds,
+        range(p_start, p_end),
+        minprom=args.minprom,
+        minrng=args.minrng,
+        maxrng=args.maxrng,
+        offsets_xml=args.offsets,
+        calibrate=not args.no_calibrate,
+    )
     writecsv(ts)
 
 def test():

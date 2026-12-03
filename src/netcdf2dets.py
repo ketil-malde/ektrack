@@ -63,7 +63,7 @@ def get_detections(pch: Dict[str, xr.Dataset], p: int, minprom: float = 0.0, max
         phi = mych['phi'][p]
         idx = (prom > minprom) & (rng > minrng) & (rng < maxrng)
         for pr, r, th, ph in zip(prom[idx], rng[idx], theta[idx], phi[idx]):
-            res[g].append(Detection(p, time.item(), int(pch[g].frequency), r.item(), th.item(), ph.item(), pr.item()))
+            res[g].append(Detection(p, time.item(), int(pch[g].frequency), r.item(), th.item(), ph.item(), pr.item(), channel=str(pch[g].wbtlabel)))
     return res
 
 def load(infile: str) -> Dict[str, xr.Dataset]:
