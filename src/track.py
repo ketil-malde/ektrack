@@ -59,6 +59,15 @@ class Track:
     def was_recently_merged(self, window: int = 3) -> bool:
         return any(self.merged_flags[-window:])
 
+    def consecutive_merged(self) -> int:
+        count = 0
+        for flag in reversed(self.merged_flags):
+            if flag:
+                count += 1
+            else:
+                break
+        return count
+
     def append(self, dets: List[Detection], is_merged: bool = False, vel_alpha: float = 0.6) -> None:
         if not is_merged:
             # Update velocity from last clean detection (exponentially smoothed)
@@ -221,11 +230,35 @@ def _find_split_parent(
     return best_id
 
 
+def _cluster_med_sig(cluster: List[Detection]) -> float:
+    sigs = [d.sig_6db for d in cluster if np.isfinite(d.sig_6db)]
+    return float(np.median(sigs)) if sigs else float('inf')
+
+
+def _within_merged_jump_gate(
+    tr: Track,
+    det: List[Detection],
+    max_dz: float = 0.35,
+    max_dxy: float = 0.50,
+) -> bool:
+    """Prevent large lateral/range jumps during Stage 2 merged association."""
+    d0 = tr.last()
+    tloc = avgloc([d.location() for d in d0])
+    dloc = avgloc([d.location() for d in det])
+    tdelta = (det[0].time - d0[0].time) / 1e9
+    pred = tloc + tr.velocity.scale(tdelta) if (tr.velocity is not None and tdelta > 0) else tloc
+    dz = abs(dloc.z - pred.z)
+    dxy = sqrt((dloc.x - pred.x) ** 2 + (dloc.y - pred.y) ** 2)
+    return dz <= max_dz and dxy <= max_dxy
+
+
 def track1(
     tracks: List[Track],
     detections: List[List[Detection]],
     threshold: float = 1.0,
     max_sig_6db: float = 1.0,
+    max_merged_sig_6db: float = 3.5,
+    max_consecutive_merged: int = 4,
     merged_min_score: float = 25.0,
     allow_merged_init: bool = True,
 ) -> List[Track]:
@@ -233,8 +266,9 @@ def track1(
     Two-stage multi-target association:
       Stage 1: 1-to-1 Hungarian matching between active tracks and clean single-target clusters
                (sig_6db <= max_sig_6db). Updates track position and smoothed velocity.
-      Stage 2: Many-to-one matching between unmatched active tracks and merged/ambiguous clusters
-               (high sig_6db). Allows crossing tracks to share a merged echo while freezing velocity.
+      Stage 2: Many-to-one matching between unmatched active tracks and moderate-sig merged clusters
+               (max_sig_6db < sig_6db <= max_merged_sig_6db), capped at max_consecutive_merged pings
+               and guarded against large lateral jumps. Freezes velocity across crossings.
       Initiation: Unmatched clean clusters spawn new tracks (linked to parent_track_id if splitting
                from a recently merged track). Unmatched strong multi-frequency merged clusters may
                initiate a merged track so passive unresolved targets are still tracked as one object.
@@ -244,7 +278,10 @@ def track1(
     for c in detections:
         if cluster_is_clean(c, max_sig_6db=max_sig_6db):
             clean_dets.append(c)
-        elif len(c) >= 2 or max(d.score for d in c) >= merged_min_score:
+        elif (
+            _cluster_med_sig(c) <= max_merged_sig_6db
+            and (len(c) >= 2 or max(d.score for d in c) >= merged_min_score)
+        ):
             merged_dets.append(c)
 
     # ---- Stage 1: Active tracks <-> Clean single-target clusters (1-to-1) ----
@@ -278,10 +315,15 @@ def track1(
     still_unmatched_tracks: List[Track] = []
     if unmatched_tracks and merged_dets:
         for tr in unmatched_tracks:
+            if tr.consecutive_merged() >= max_consecutive_merged:
+                still_unmatched_tracks.append(tr)
+                continue
             best_j = -1
-            best_score = threshold * 0.5  # looser gate for noisy merged centroid
+            best_score = threshold * 0.75
             for j, mdet in enumerate(merged_dets):
-                sc = track_similarity(tr, mdet, merged_xy_scale=2.0)
+                if not _within_merged_jump_gate(tr, mdet):
+                    continue
+                sc = track_similarity(tr, mdet, merged_xy_scale=1.25)
                 if sc > best_score:
                     best_score = sc
                     best_j = j
