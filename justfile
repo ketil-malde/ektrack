@@ -7,6 +7,9 @@ _all:
 test:
     time {{python}} src/main.py {{file_nc}}
 
+plot:
+    time {{python}} src/plot_tracks.py {{file_nc}} --outdir plots
+
 profile:
     time {{python}} -m cProfile src/main.py {{file_nc}} > OUT.prof
 

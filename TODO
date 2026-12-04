@@ -1,9 +1,15 @@
 Pri 0 : working main, merge into master, publish
 
-Pri 1 : transducer/kanalnavn into detections
+Pri 1 : [done] transducer/kanalnavn into detections
 
-Pri 2 : transducer placement
+Pri 2 : [done] transducer placement (optional LSSS XML prior via --offsets)
    ./ACOUSTIC/LSSS/LSSS_FILES/ReferenceFiles/HorizontalTransducerOffsets_Norway_Messor_20210101.xml
 
-Pri inf: estimere transducer placement?
+Pri inf: [done] estimere transducer placement (online Huber-RLS in src/geometry.py)
+
+Next:
+ - MRU motion compensation (pitch/roll/heave)
+ - Calibrated TS(r) / beam-pattern compensation for prominence stability across beam
+ - Compare tracks quantitatively against Korona baseline
+
 

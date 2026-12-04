@@ -1,12 +1,27 @@
 import numpy as np
-import numba
+
+try:
+    import numba
+    _njit = numba.njit
+except Exception:  # numba unavailable or binary-incompatible
+    _njit = None
 
 from typing import List
 
 testvalues = [1, 2, 3, 2, 4, 1]
 
-@numba.njit
-def prominence(values: np.ndarray) -> np.ndarray:
+
+def _prominence_scipy(values: np.ndarray) -> np.ndarray:
+    """Fallback topological prominence using SciPy's C implementation."""
+    from scipy.signal import find_peaks
+    proms = np.zeros(len(values), dtype=np.float64)
+    peaks, props = find_peaks(values, prominence=0.0)
+    if len(peaks):
+        proms[peaks] = props["prominences"]
+    return proms
+
+
+def _prominence_numba(values: np.ndarray) -> np.ndarray:
     vpeaks = np.logical_and(values >= np.append(values[1:], [-9999]), values > np.append([-9999], values[:-1]))
     vtroughs = np.logical_and(values <= np.append(values[1:], [9999]), values < np.append([9999], values[:-1]))
 
@@ -99,3 +114,6 @@ def prominence(values: np.ndarray) -> np.ndarray:
     # print('reverse: (', type(p_rev), ')', p_rev)
     # return [min(a, b) for (a, b) in zip(p_fwd, p_rev)]
     return np.maximum(0, np.minimum(p_fwd, p_rev))
+
+
+prominence = _njit(_prominence_numba) if _njit is not None else _prominence_scipy
