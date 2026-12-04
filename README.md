@@ -62,7 +62,7 @@ Saves `<prefix>_overview.png` (echogram with top tracks, top-down `(x, y)` traje
 - `src/main.py` — CLI entry point for tracking and CSV export.
 - `src/plot_tracks.py` — CLI tool for diagnostic echogram, trajectory, and stability plots.
 - `src/netcdf2dets.py` — NetCDF loader, dB prominence calculation, and `-6 dB` phase feature extraction.
-- `src/prominence.py` — Numba-accelerated 1D topological prominence.
+- `src/prominence.py` — 1D topological prominence (SciPy `find_peaks`, with legacy implementation retained for reference).
 - `src/geometry.py` — Online Huber-RLS inter-transducer offset/tilt calibration and LSSS XML parser.
 - `src/detections.py` — `Location`, `Detection`, 3D cross-frequency clustering, and phase-cleanliness helper.
 - `src/track.py` — `Track` state/velocity/summary and two-stage clean/merged tracker (`track1`).

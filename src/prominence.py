@@ -1,19 +1,14 @@
 import numpy as np
-
-try:
-    import numba
-    _njit = numba.njit
-except Exception:  # numba unavailable or binary-incompatible
-    _njit = None
+from scipy.signal import find_peaks
+# import numba  # Replaced by SciPy find_peaks below
 
 from typing import List
 
 testvalues = [1, 2, 3, 2, 4, 1]
 
 
-def _prominence_scipy(values: np.ndarray) -> np.ndarray:
-    """Fallback topological prominence using SciPy's C implementation."""
-    from scipy.signal import find_peaks
+def prominence(values: np.ndarray) -> np.ndarray:
+    """Compute 1D topological prominence using SciPy's C implementation."""
     proms = np.zeros(len(values), dtype=np.float64)
     peaks, props = find_peaks(values, prominence=0.0)
     if len(peaks):
@@ -21,7 +16,10 @@ def _prominence_scipy(values: np.ndarray) -> np.ndarray:
     return proms
 
 
-def _prominence_numba(values: np.ndarray) -> np.ndarray:
+# Legacy custom implementation (replaced by SciPy `find_peaks` above).
+# Works identically without @numba.njit (only slower in pure Python).
+# @numba.njit
+def _prominence_legacy(values: np.ndarray) -> np.ndarray:
     vpeaks = np.logical_and(values >= np.append(values[1:], [-9999]), values > np.append([-9999], values[:-1]))
     vtroughs = np.logical_and(values <= np.append(values[1:], [9999]), values < np.append([9999], values[:-1]))
 
@@ -44,7 +42,7 @@ def _prominence_numba(values: np.ndarray) -> np.ndarray:
     def find_max_depth(j: int, troughs: List[int], direction: str) -> float:
         # print('fmd:', j, direction)
         c = len(troughs) - 1
-        maxdepth = float(troughs[c])
+        maxdepth = float(values[troughs[c]]) if c >= 0 else float(values[j])
         if direction == 'left':
             while c >= 0 and troughs[c] > j:
                 if float(values[troughs[c]]) < maxdepth:
@@ -114,6 +112,3 @@ def _prominence_numba(values: np.ndarray) -> np.ndarray:
     # print('reverse: (', type(p_rev), ')', p_rev)
     # return [min(a, b) for (a, b) in zip(p_fwd, p_rev)]
     return np.maximum(0, np.minimum(p_fwd, p_rev))
-
-
-prominence = _njit(_prominence_numba) if _njit is not None else _prominence_scipy
