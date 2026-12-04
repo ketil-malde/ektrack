@@ -82,6 +82,7 @@ def track(
     maxrng: float = 8.0,
     offsets_xml: Optional[str] = None,
     calibrate: bool = True,
+    max_sig_6db: float = 1.0,
 ) -> List[Track]:
     '''Run tracking, iterating over pings'''
     tracks = []
@@ -98,7 +99,7 @@ def track(
 
         if calibrator is not None:
             calibrator.apply(dets)
-            calibrator.update(dets)
+            calibrator.update(dets, max_sig_6db=max_sig_6db)
 
         # Prune aged tracks
         dtime = float(first_ds['ping_time'][p].item()) / 1e9
@@ -112,7 +113,7 @@ def track(
                 active_tracks.append(t)
         tracks = active_tracks
         acc = cluster_det(dets)
-        tracks = track1(tracks, acc)
+        tracks = track1(tracks, acc, max_sig_6db=max_sig_6db)
     # print()
     if calibrator is not None:
         print(calibrator.summary(), file=sys.stderr)
@@ -129,14 +130,19 @@ def showtracks(ts: List[Track]) -> None:
         print()
 
 
-def writecsv(ts):
+def writecsv(ts: List[Track]) -> None:
     '''Write tracks as a tidyfied text table'''
-    print('#track\tping\t\range\t\tscore\tx\ty\tz')
-    for ti, t in enumerate(ts):
-        for dc in t.detections:
+    print('#track\tparent\tping\trange\tfreq\tscore\tsig_6db\tmerged\tx\ty\tz')
+    for t in ts:
+        parent = '' if t.parent_track_id is None else str(t.parent_track_id)
+        for dc, merged in zip(t.detections, t.merged_flags):
+            mflag = '1' if merged else '0'
             for d in dc:
                 loc = d.location()
-                print(f'{ti}\t{d.pingno}\t{d.range:.2f}\t{d.freq}\tscore:\t{d.score:.2f}\tloc:\t{loc.x:.2f}\t{loc.y:.2f}\t{loc.z:.2f}')
+                print(
+                    f'{t.track_id}\t{parent}\t{d.pingno}\t{d.range:.2f}\t{d.freq}\t'
+                    f'{d.score:.2f}\t{d.sig_6db:.2f}\t{mflag}\t{loc.x:.2f}\t{loc.y:.2f}\t{loc.z:.2f}'
+                )
 
 
 if __name__ == "__main__":
@@ -145,6 +151,7 @@ if __name__ == "__main__":
     parser.add_argument("--offsets", default=None, help="Optional LSSS HorizontalTransducerOffsets XML file")
     parser.add_argument("--no-calibrate", action="store_true", help="Disable online inter-transducer geometry calibration")
     parser.add_argument("--minprom", type=float, default=20.0, help="Minimum prominence in dB (default: 20.0)")
+    parser.add_argument("--max-sig-6db", type=float, default=1.0, help="Max -6 dB angle std (deg) for clean single targets (default: 1.0)")
     parser.add_argument("--minrng", type=float, default=6.0, help="Minimum range in meters (default: 6.0)")
     parser.add_argument("--maxrng", type=float, default=8.0, help="Maximum range in meters (default: 8.0)")
     parser.add_argument("--pings", default="100:1000", help="Ping range as START:END (default: 100:1000)")
@@ -163,6 +170,7 @@ if __name__ == "__main__":
         maxrng=args.maxrng,
         offsets_xml=args.offsets,
         calibrate=not args.no_calibrate,
+        max_sig_6db=args.max_sig_6db,
     )
     writecsv(ts)
 

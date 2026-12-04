@@ -50,10 +50,12 @@ class Detection:
     score: float
     channel: str = ""
     loc: Optional[Location] = None
+    sig_6db: float = 0.0    # Combined angle std (deg) over contiguous -6 dB peak interval
+    width_6db: float = 0.0  # Contiguous -6 dB echo width (cm)
 
     def __str__(self):
         ts, tus = divmod(self.time // 1000, 1000000)
-        return f'D {self.pingno} {ts}.{tus:06} {self.freq // 1000:3d}kHz Score: {self.score:5.2f}\tR:{self.range:6.2f}  \u0398:{self.theta:4.1f}  \u0278:{self.phi:4.1f}\tXYZ: {self.location()}'
+        return f'D {self.pingno} {ts}.{tus:06} {self.freq // 1000:3d}kHz Score: {self.score:5.2f} Sig6dB: {self.sig_6db:4.2f}\tR:{self.range:6.2f}  \u0398:{self.theta:4.1f}  \u0278:{self.phi:4.1f}\tXYZ: {self.location()}'
 
     def raw_location(self, mru: Optional[Any] = None) -> Location:
         # todo: use Yngve's formula: https://github.com/CRIMAC-WP4-Machine-learning/CRIMAC-coordinate-transformation/blob/main/transformCoordinates.py
@@ -156,6 +158,16 @@ def cluster_det(dets: Dict[str, List[Detection]]) -> List[List[Detection]]:
         else:
             acc = link_det(acc, dd)
     return acc
+
+
+def cluster_is_clean(cluster: List[Detection], max_sig_6db: float = 1.0) -> bool:
+    """Return True if a multi-frequency detection cluster has coherent single-target phase."""
+    if not cluster:
+        return False
+    sigs = [d.sig_6db for d in cluster if np.isfinite(d.sig_6db)]
+    if not sigs:
+        return False
+    return float(np.median(sigs)) <= max_sig_6db
 
 
 # Maybe: class Detections = Dict [freq] -> Detection?

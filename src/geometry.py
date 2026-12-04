@@ -182,10 +182,14 @@ class GeometryCalibrator:
         self,
         dets: Dict[str, List[Detection]],
         min_score: float = 25.0,
+        max_sig_6db: float = 1.0,
         z_tol: float = 0.12,
     ) -> None:
-        """Update online calibrators from high-confidence matches to the reference channel."""
-        ref_dets = [d for d in dets.get(self.ref_group, []) if d.score >= min_score]
+        """Update online calibrators from clean single-target matches to the reference channel."""
+        def is_cal_cand(d: Detection) -> bool:
+            return d.score >= min_score and np.isfinite(d.sig_6db) and d.sig_6db <= max_sig_6db
+
+        ref_dets = [d for d in dets.get(self.ref_group, []) if is_cal_cand(d)]
         if not ref_dets:
             return
         ref_locs = [d.raw_location() for d in ref_dets]
@@ -194,7 +198,7 @@ class GeometryCalibrator:
         za = np.array([l.z for l in ref_locs])
 
         for g, cal in self.cals.items():
-            cand = [d for d in dets.get(g, []) if d.score >= min_score]
+            cand = [d for d in dets.get(g, []) if is_cal_cand(d)]
             if not cand:
                 continue
             raw_locs = [d.raw_location() for d in cand]
