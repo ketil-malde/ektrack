@@ -217,6 +217,7 @@ def make_plots(
     outdir: str,
     prefix: str,
     show: bool,
+    sort_by: str = "length",
 ) -> None:
     import matplotlib
     if not show:
@@ -227,14 +228,15 @@ def make_plots(
     bg_cands = [c for c in ch_info.values() if c["freq_hz"] // 1000 == bg_freq_khz]
     bg_ch = bg_cands[0] if bg_cands else next(iter(ch_info.values()))
 
-    long_tracks = sorted(
-        [t for t in all_tracks if len(t.detections) >= min_len],
-        key=lambda t: len(t.detections),
-        reverse=True,
-    )
-    kins = [(t, track_kinematics(t)) for t in long_tracks[:20]]
+    cand_tracks = [t for t in all_tracks if len(t.detections) >= min_len]
+    cand_kins = [(t, track_kinematics(t)) for t in cand_tracks]
+    if sort_by == "strength":
+        cand_kins.sort(key=lambda tk: tk[1]["med_prom"], reverse=True)
+    else:
+        cand_kins.sort(key=lambda tk: tk[1]["n"], reverse=True)
+    kins = cand_kins[:20]
 
-    print(f"Tracks: {len(all_tracks)} total, {len(long_tracks)} with >= {min_len} pings")
+    print(f"Tracks: {len(all_tracks)} total, {len(cand_tracks)} with >= {min_len} pings (sorted by {sort_by})")
     if kins:
         print(f"{'ID':>4s} | {'N':>4s} | {'Clean%':>6s} | {'MedZ':>6s} | {'StdPos':>6s} | {'NetDisp':>7s} | {'MedSpd':>7s} | {'Prom(IQR)':>11s} | {'Sig6(IQR)':>11s}")
         print("-" * 83)
@@ -267,10 +269,12 @@ def make_plots(
     for idx, (t, k) in enumerate(kins[:15]):
         pings, _, _, _, zs, _, _, merged = extract_track_series(t)
         col = cmap_t(idx % 20)
-        ax_echo.plot(pings, zs, "-", color=col, lw=1.6, alpha=0.9, label=f"T{t.track_id} (n={k['n']}, z={k['med_z']:.1f}m)")
+        lbl = f"T{t.track_id} (n={k['n']}, {k['med_prom']:.0f}dB, z={k['med_z']:.1f}m)"
+        ax_echo.plot(pings, zs, "-", color=col, lw=1.8, alpha=0.92, label=lbl)
         if merged.any():
             ax_echo.scatter(pings[merged], zs[merged], marker="x", color="red", s=22, linewidths=1.2, zorder=5)
-    ax_echo.set_title(f"{prefix} ({bg_ch['freq_hz']//1000} kHz): Top {min(15, len(kins))} Tracks (red × = merged pings)")
+    rank_label = "Strongest" if sort_by == "strength" else "Longest"
+    ax_echo.set_title(f"{prefix} ({bg_ch['freq_hz']//1000} kHz): Top {min(15, len(kins))} {rank_label} Tracks (n >= {min_len}, red × = merged)")
     ax_echo.set_xlabel("Ping number")
     ax_echo.set_ylabel("Range (m)")
     if kins:
@@ -318,15 +322,18 @@ def make_plots(
     fig.savefig(p1, bbox_inches="tight")
     print(f"Saved {p1}")
 
-    # ---- Figure 2: Individual Track Profiles (up to 4 diverse tracks) ----
+    # ---- Figure 2: Individual Track Profiles (up to 4 tracks) ----
     if kins:
-        chosen = []
-        low_motion = min(kins, key=lambda tk: tk[1]["std_pos"])
-        chosen.append(("Lowest Motion", low_motion[0], low_motion[1]))
-        others = [tk for tk in kins if tk[0].track_id != low_motion[0].track_id]
-        others.sort(key=lambda tk: tk[1]["net_disp"], reverse=True)
-        for idx, (t, k) in enumerate(others[:3]):
-            chosen.append((f"Moving #{idx+1}", t, k))
+        if sort_by == "strength":
+            chosen = [(f"Strongest #{i+1}", t, k) for i, (t, k) in enumerate(kins[:4])]
+        else:
+            chosen = []
+            low_motion = min(kins, key=lambda tk: tk[1]["std_pos"])
+            chosen.append(("Lowest Motion", low_motion[0], low_motion[1]))
+            others = [tk for tk in kins if tk[0].track_id != low_motion[0].track_id]
+            others.sort(key=lambda tk: tk[1]["net_disp"], reverse=True)
+            for idx, (t, k) in enumerate(others[:3]):
+                chosen.append((f"Moving #{idx+1}", t, k))
 
         fig2, axes = plt.subplots(3, len(chosen), figsize=(4.2 * len(chosen), 8.5), dpi=130, sharex="col")
         if len(chosen) == 1:
@@ -396,6 +403,7 @@ def main() -> None:
     parser.add_argument("--no-calibrate", action="store_true", help="Disable online geometry calibration")
     parser.add_argument("--freq", type=int, default=120, help="Background echogram frequency in kHz (default: 120)")
     parser.add_argument("--min-len", type=int, default=15, help="Minimum track length (pings) to plot (default: 15)")
+    parser.add_argument("--sort", choices=["length", "strength"], default="strength", help="Rank displayed tracks by 'strength' (median prominence) or 'length' (default: strength)")
     parser.add_argument("--show", action="store_true", help="Display plots interactively")
     args = parser.parse_args()
 
@@ -430,6 +438,7 @@ def main() -> None:
         outdir=args.outdir,
         prefix=prefix,
         show=args.show,
+        sort_by=args.sort,
     )
 
 
